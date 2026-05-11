@@ -1,0 +1,1431 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RAID-1 HA Control Panel</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* ── Reset & Base ── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #080c14;
+  --surface: #0d1320;
+  --surface2: #121929;
+  --border: #1e2d47;
+  --border-glow: #2a4a7a;
+  --text: #c8d8f0;
+  --text-dim: #5a7a9a;
+  --text-bright: #e8f4ff;
+  --accent: #00d4ff;
+  --accent2: #0099cc;
+  --green: #00e676;
+  --green-dim: #1a3d28;
+  --yellow: #ffd740;
+  --yellow-dim: #3d3010;
+  --red: #ff5252;
+  --red-dim: #3d0f0f;
+  --purple: #b388ff;
+  --purple-dim: #1e1040;
+  --orange: #ff9800;
+  --master-color: #00d4ff;
+  --mirror-color: #b388ff;
+  --replica-color: #64b5f6;
+  --linux-color: #00e676;
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  font-family: 'JetBrains Mono', monospace;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* Background grid */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background-image: 
+    linear-gradient(rgba(0,212,255,0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,212,255,0.03) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* ── Layout ── */
+.app { position: relative; z-index: 1; display: flex; flex-direction: column; min-height: 100vh; }
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 28px;
+  background: rgba(13,19,32,0.95);
+  border-bottom: 1px solid var(--border);
+  backdrop-filter: blur(12px);
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.logo-icon {
+  width: 36px; height: 36px;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 18px;
+  box-shadow: 0 0 16px rgba(0,212,255,0.4);
+}
+
+.logo-text {
+  font-family: 'Syne', sans-serif;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text-bright);
+  letter-spacing: -0.5px;
+}
+
+.logo-sub {
+  font-size: 10px;
+  color: var(--text-dim);
+  letter-spacing: 2px;
+  text-transform: uppercase;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.live-indicator {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--green);
+  letter-spacing: 1px;
+}
+
+.live-dot {
+  width: 8px; height: 8px;
+  background: var(--green);
+  border-radius: 50%;
+  animation: pulse 2s infinite;
+  box-shadow: 0 0 8px var(--green);
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(0.8); }
+}
+
+.last-update {
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
+/* ── Navigation Tabs ── */
+.nav-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 12px 28px 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.tab-btn {
+  padding: 10px 20px;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  transition: all 0.2s;
+  letter-spacing: 0.5px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tab-btn:hover { color: var(--text); }
+.tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+.tab-badge {
+  background: var(--accent);
+  color: var(--bg);
+  border-radius: 10px;
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* ── Main Content ── */
+main { padding: 24px 28px; flex: 1; }
+
+.tab-panel { display: none; }
+.tab-panel.active { display: block; }
+
+/* ── Stats Cards ── */
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 14px;
+  margin-bottom: 24px;
+}
+
+.stat-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  position: relative;
+  overflow: hidden;
+}
+
+.stat-card::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 2px;
+}
+
+.stat-card.green::before { background: var(--green); }
+.stat-card.blue::before { background: var(--accent); }
+.stat-card.yellow::before { background: var(--yellow); }
+.stat-card.red::before { background: var(--red); }
+.stat-card.purple::before { background: var(--purple); }
+
+.stat-value {
+  font-family: 'Syne', sans-serif;
+  font-size: 32px;
+  font-weight: 800;
+  line-height: 1;
+  margin-bottom: 4px;
+}
+
+.stat-card.green .stat-value { color: var(--green); }
+.stat-card.blue .stat-value { color: var(--accent); }
+.stat-card.yellow .stat-value { color: var(--yellow); }
+.stat-card.red .stat-value { color: var(--red); }
+.stat-card.purple .stat-value { color: var(--purple); }
+
+.stat-label {
+  font-size: 10px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+/* ── Section Headers ── */
+.section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.section-title {
+  font-family: 'Syne', sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-bright);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.section-title::before {
+  content: '';
+  display: inline-block;
+  width: 3px; height: 16px;
+  background: var(--accent);
+  border-radius: 2px;
+}
+
+/* ── Container Cards Grid ── */
+.containers-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+  margin-bottom: 28px;
+}
+
+.container-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  position: relative;
+  overflow: hidden;
+  transition: border-color 0.2s, transform 0.1s;
+  animation: cardIn 0.3s ease-out;
+}
+
+@keyframes cardIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.container-card:hover {
+  border-color: var(--border-glow);
+  transform: translateY(-1px);
+}
+
+.container-card.status-running { border-left: 3px solid var(--green); }
+.container-card.status-paused { border-left: 3px solid var(--yellow); }
+.container-card.status-stopped { border-left: 3px solid var(--red); }
+.container-card.status-creating { border-left: 3px solid var(--accent); }
+
+.card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.card-icon {
+  width: 40px; height: 40px;
+  border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 20px;
+  flex-shrink: 0;
+}
+
+.card-icon.linux { background: var(--green-dim); }
+.card-icon.db { background: var(--purple-dim); }
+.card-icon.db.master { background: rgba(0,212,255,0.1); }
+.card-icon.db.mirror { background: var(--purple-dim); }
+
+.card-meta { flex: 1; padding-left: 12px; }
+
+.card-name {
+  font-family: 'Syne', sans-serif;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-bright);
+  margin-bottom: 2px;
+}
+
+.card-role {
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  font-weight: 600;
+}
+
+.card-role.master { color: var(--master-color); }
+.card-role.mirror { color: var(--mirror-color); }
+.card-role.replica { color: var(--replica-color); }
+.card-role.linux { color: var(--linux-color); }
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 20px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.status-badge.running { background: var(--green-dim); color: var(--green); }
+.status-badge.paused { background: var(--yellow-dim); color: var(--yellow); }
+.status-badge.stopped { background: var(--red-dim); color: var(--red); }
+.status-badge.creating { background: rgba(0,212,255,0.1); color: var(--accent); }
+
+.status-dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.running .status-dot { background: var(--green); animation: pulse 2s infinite; }
+.paused .status-dot { background: var(--yellow); }
+.stopped .status-dot { background: var(--red); }
+.creating .status-dot { background: var(--accent); animation: pulse 0.8s infinite; }
+
+.card-info {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+.info-item {
+  background: var(--surface2);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+
+.info-label {
+  font-size: 9px;
+  color: var(--text-dim);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}
+
+.info-value {
+  font-size: 11px;
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* Build progress bar */
+.build-bar {
+  height: 3px;
+  background: var(--border);
+  border-radius: 2px;
+  margin: 8px 0 4px;
+  overflow: hidden;
+}
+
+.build-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), var(--green));
+  border-radius: 2px;
+}
+
+.card-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.btn-action {
+  flex: 1;
+  padding: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-dim);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.btn-action:hover { background: var(--surface2); color: var(--text); border-color: var(--border-glow); }
+.btn-action.pause:hover { color: var(--yellow); border-color: var(--yellow); }
+.btn-action.remove:hover { color: var(--red); border-color: var(--red); }
+.btn-action.resume:hover { color: var(--green); border-color: var(--green); }
+
+/* ── Create Container Panel ── */
+.create-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 24px;
+}
+
+.create-form {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.form-label {
+  font-size: 10px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.form-input, .form-select {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+  padding: 8px 12px;
+  border-radius: 7px;
+  outline: none;
+  transition: border-color 0.2s;
+  min-width: 160px;
+}
+
+.form-input:focus, .form-select:focus { border-color: var(--accent); }
+
+.btn-create {
+  padding: 9px 24px;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  color: var(--bg);
+  border: none;
+  border-radius: 7px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-create:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 20px rgba(0,212,255,0.4);
+}
+
+.btn-create:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* Creating spinner */
+.spinner {
+  width: 12px; height: 12px;
+  border: 2px solid rgba(8,12,20,0.3);
+  border-top-color: var(--bg);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ── Logs Table ── */
+.logs-table-wrap {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.logs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.logs-table th {
+  padding: 10px 16px;
+  text-align: left;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  color: var(--text-dim);
+  background: var(--surface2);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.logs-table td {
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.logs-table tr:last-child td { border-bottom: none; }
+.logs-table tr:hover td { background: rgba(255,255,255,0.02); }
+
+.action-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+}
+
+.action-created { background: var(--green-dim); color: var(--green); }
+.action-paused { background: var(--yellow-dim); color: var(--yellow); }
+.action-removed { background: var(--red-dim); color: var(--red); }
+.action-stopped { background: var(--red-dim); color: var(--red); }
+.action-resumed { background: var(--green-dim); color: var(--green); }
+.action-backup { background: rgba(0,212,255,0.1); color: var(--accent); }
+.action-role_change { background: var(--purple-dim); color: var(--purple); }
+.action-backup_failed { background: var(--red-dim); color: var(--red); }
+.action-default { background: var(--surface2); color: var(--text-dim); }
+
+.time-cell { color: var(--text-dim); font-size: 11px; white-space: nowrap; }
+
+/* ── Topology View ── */
+.topology {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 24px;
+  min-height: 280px;
+  position: relative;
+  overflow: hidden;
+}
+
+.topology canvas { width: 100% !important; }
+
+/* ── Charts Panel ── */
+.charts-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-bottom: 24px;
+}
+
+@media (max-width: 900px) {
+  .charts-grid { grid-template-columns: 1fr; }
+}
+
+.chart-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 20px;
+}
+
+.chart-title {
+  font-size: 12px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  margin-bottom: 16px;
+}
+
+/* ── DB Roles Panel ── */
+.role-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.role-event {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--purple);
+  border-radius: 0 8px 8px 0;
+  padding: 12px 16px;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 12px;
+  align-items: center;
+}
+
+.role-time {
+  font-size: 10px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.role-desc {
+  font-size: 12px;
+  color: var(--text);
+}
+
+.role-desc strong { color: var(--accent); }
+
+/* ── Backup Panel ── */
+.backup-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.backup-item {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 16px;
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  gap: 12px;
+  align-items: center;
+  font-size: 12px;
+}
+
+.backup-status-icon { font-size: 16px; }
+.backup-info { color: var(--text); }
+.backup-info .backup-file { font-size: 11px; color: var(--text-dim); margin-top: 2px; }
+.backup-size { color: var(--text-dim); font-size: 11px; white-space: nowrap; }
+.backup-time { color: var(--text-dim); font-size: 11px; white-space: nowrap; }
+
+/* ── Misc ── */
+.empty-state {
+  text-align: center;
+  padding: 40px;
+  color: var(--text-dim);
+}
+
+.empty-state .empty-icon { font-size: 32px; margin-bottom: 8px; }
+.empty-state p { font-size: 12px; }
+
+.refresh-btn {
+  padding: 6px 14px;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.2s;
+}
+
+.refresh-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+.toast-container {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 9999;
+}
+
+.toast {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px 16px;
+  font-size: 12px;
+  color: var(--text);
+  max-width: 320px;
+  animation: slideIn 0.3s ease-out;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+@keyframes slideIn {
+  from { transform: translateX(100%); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+.toast.success { border-left: 3px solid var(--green); }
+.toast.error { border-left: 3px solid var(--red); }
+.toast.info { border-left: 3px solid var(--accent); }
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--border-glow); }
+
+/* Confirm dialog */
+.confirm-overlay {
+  position: fixed; inset: 0;
+  background: rgba(8,12,20,0.8);
+  backdrop-filter: blur(4px);
+  z-index: 1000;
+  display: flex; align-items: center; justify-content: center;
+  display: none;
+}
+
+.confirm-dialog {
+  background: var(--surface);
+  border: 1px solid var(--border-glow);
+  border-radius: 12px;
+  padding: 24px;
+  max-width: 360px;
+  width: 90%;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+}
+
+.confirm-title {
+  font-family: 'Syne', sans-serif;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-bright);
+  margin-bottom: 8px;
+}
+
+.confirm-msg {
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-bottom: 20px;
+  line-height: 1.6;
+}
+
+.confirm-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+.btn-cancel {
+  padding: 8px 16px;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.btn-confirm {
+  padding: 8px 16px;
+  background: var(--red);
+  border: none;
+  color: white;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 6px;
+  cursor: pointer;
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+<!-- Header -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">⚡</div>
+    <div>
+      <div class="logo-text">RAID-1 HA</div>
+      <div class="logo-sub">High Availability Control Panel</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <div class="live-indicator">
+      <div class="live-dot"></div>
+      LIVE
+    </div>
+    <div class="last-update" id="lastUpdate">—</div>
+  </div>
+</header>
+
+<!-- Tabs -->
+<nav class="nav-tabs">
+  <button class="tab-btn active" onclick="showTab('dashboard')">
+    📊 Dashboard
+    <span class="tab-badge" id="badge-running">0</span>
+  </button>
+  <button class="tab-btn" onclick="showTab('containers')">
+    🖥️ Contenedores
+  </button>
+  <button class="tab-btn" onclick="showTab('logs')">
+    📋 Logs
+    <span class="tab-badge" id="badge-logs">0</span>
+  </button>
+  <button class="tab-btn" onclick="showTab('databases')">
+    🗄️ Bases de Datos
+  </button>
+  <button class="tab-btn" onclick="showTab('backups')">
+    💾 Backups
+  </button>
+</nav>
+
+<!-- Main -->
+<main>
+
+  <!-- ═══════════════════ DASHBOARD TAB ═══════════════════ -->
+  <div id="tab-dashboard" class="tab-panel active">
+
+    <!-- Stats -->
+    <div class="stats-grid" id="statsGrid">
+      <div class="stat-card green">
+        <div class="stat-value" id="stat-running">—</div>
+        <div class="stat-label">Activos</div>
+      </div>
+      <div class="stat-card yellow">
+        <div class="stat-value" id="stat-paused">—</div>
+        <div class="stat-label">Pausados</div>
+      </div>
+      <div class="stat-card red">
+        <div class="stat-value" id="stat-stopped">—</div>
+        <div class="stat-label">Detenidos</div>
+      </div>
+      <div class="stat-card blue">
+        <div class="stat-value" id="stat-linux">—</div>
+        <div class="stat-label">Nodos Linux</div>
+      </div>
+      <div class="stat-card purple">
+        <div class="stat-value" id="stat-db">—</div>
+        <div class="stat-label">DBs</div>
+      </div>
+    </div>
+
+    <!-- Charts Row -->
+    <div class="charts-grid">
+      <div class="chart-card">
+        <div class="chart-title">Estado de Contenedores</div>
+        <canvas id="statusChart" height="200"></canvas>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Build Times (últimos contenedores)</div>
+        <canvas id="buildChart" height="200"></canvas>
+      </div>
+    </div>
+
+    <!-- Quick logs -->
+    <div class="section-header">
+      <div class="section-title">Actividad Reciente</div>
+      <button class="refresh-btn" onclick="loadAll()">↻ Actualizar</button>
+    </div>
+    <div class="logs-table-wrap" id="recentLogs">
+      <div class="empty-state"><div class="empty-icon">📋</div><p>Cargando logs...</p></div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════ CONTAINERS TAB ═══════════════════ -->
+  <div id="tab-containers" class="tab-panel">
+
+    <!-- Create Panel -->
+    <div class="create-panel">
+      <div class="section-header" style="margin-bottom:14px">
+        <div class="section-title">Crear Nuevo Contenedor</div>
+      </div>
+      <div class="create-form">
+        <div class="form-group">
+          <label class="form-label">Nombre</label>
+          <input class="form-input" id="newName" placeholder="linux3 / db3" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Tipo</label>
+          <select class="form-select" id="newType">
+            <option value="linux">Linux Node</option>
+            <option value="db">Database</option>
+          </select>
+        </div>
+        <button class="btn-create" id="btnCreate" onclick="createContainer()">
+          <span id="btnCreateIcon">＋</span>
+          <span id="btnCreateText">CREAR</span>
+        </button>
+      </div>
+      <div id="createProgress" style="display:none; margin-top:14px;">
+        <div class="info-label" style="margin-bottom:6px">Construyendo contenedor...</div>
+        <div class="build-bar"><div class="build-fill" id="buildFill" style="width:0%"></div></div>
+        <div id="buildTimer" style="font-size:11px; color:var(--accent); margin-top:4px;">0.0s</div>
+      </div>
+    </div>
+
+    <!-- Container grid -->
+    <div class="section-header">
+      <div class="section-title">Contenedores Activos</div>
+      <button class="refresh-btn" onclick="loadContainers()">↻ Actualizar</button>
+    </div>
+    <div class="containers-grid" id="containersGrid">
+      <div class="empty-state"><div class="empty-icon">🖥️</div><p>Cargando...</p></div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════ LOGS TAB ═══════════════════ -->
+  <div id="tab-logs" class="tab-panel">
+    <div class="section-header">
+      <div class="section-title">Log del Sistema</div>
+      <button class="refresh-btn" onclick="loadLogs()">↻ Actualizar</button>
+    </div>
+    <div class="logs-table-wrap">
+      <table class="logs-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Contenedor</th>
+            <th>Acción</th>
+            <th>Detalles</th>
+            <th>Valor Anterior</th>
+            <th>Valor Nuevo</th>
+            <th>Fecha/Hora</th>
+          </tr>
+        </thead>
+        <tbody id="logsBody">
+          <tr><td colspan="7" style="text-align:center;padding:20px;color:var(--text-dim)">Cargando...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ═══════════════════ DATABASES TAB ═══════════════════ -->
+  <div id="tab-databases" class="tab-panel">
+    <div class="section-header">
+      <div class="section-title">Topología de Bases de Datos</div>
+      <button class="refresh-btn" onclick="loadDatabases()">↻ Actualizar</button>
+    </div>
+
+    <!-- DB Cards -->
+    <div class="containers-grid" id="dbGrid" style="margin-bottom:28px"></div>
+
+    <!-- Role changes -->
+    <div class="section-header">
+      <div class="section-title">Historial de Cambios de Rol</div>
+    </div>
+    <div class="role-timeline" id="roleTimeline">
+      <div class="empty-state"><div class="empty-icon">🔄</div><p>Sin cambios de rol registrados</p></div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════ BACKUPS TAB ═══════════════════ -->
+  <div id="tab-backups" class="tab-panel">
+    <div class="section-header">
+      <div class="section-title">Historial de Backups</div>
+      <div style="display:flex;gap:8px">
+        <button class="refresh-btn" onclick="triggerBackup()" style="color:var(--accent);border-color:var(--accent)">
+          ▶ Ejecutar Ahora
+        </button>
+        <button class="refresh-btn" onclick="loadBackups()">↻ Actualizar</button>
+      </div>
+    </div>
+    <div class="backup-list" id="backupList">
+      <div class="empty-state"><div class="empty-icon">💾</div><p>Cargando backups...</p></div>
+    </div>
+  </div>
+
+</main>
+</div>
+
+<!-- Confirm Dialog -->
+<div class="confirm-overlay" id="confirmOverlay">
+  <div class="confirm-dialog">
+    <div class="confirm-title" id="confirmTitle">¿Confirmar acción?</div>
+    <div class="confirm-msg" id="confirmMsg">Esta acción no se puede deshacer.</div>
+    <div class="confirm-actions">
+      <button class="btn-cancel" onclick="closeConfirm()">Cancelar</button>
+      <button class="btn-confirm" id="confirmBtn" onclick="executeConfirm()">Confirmar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toasts -->
+<div class="toast-container" id="toasts"></div>
+
+<script>
+// ─── State ──────────────────────────────────────────────
+let containers = [];
+let logs = [];
+let statusChart = null;
+let buildChart = null;
+let confirmCallback = null;
+let buildInterval = null;
+let refreshInterval = null;
+
+// ─── API ─────────────────────────────────────────────────
+const api = async (path, method = 'GET', body = null) => {
+  const opts = { method, headers: { 'Content-Type': 'application/json' } };
+  if (body) opts.body = JSON.stringify(body);
+    const r = await fetch('/api' + path, opts);
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({ error: r.statusText }));
+      throw new Error(err.error || r.statusText);
+    }
+    return r.json();
+  
+};
+
+// ─── Tabs ─────────────────────────────────────────────────
+function showTab(name) {
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  event.currentTarget.classList.add('active');
+
+  if (name === 'logs') loadLogs();
+  else if (name === 'databases') loadDatabases();
+  else if (name === 'backups') loadBackups();
+  else if (name === 'containers') loadContainers();
+}
+
+// ─── Load All ──────────────────────────────────────────────
+async function loadAll() {
+  await Promise.all([loadStats(), loadContainers(), loadRecentLogs()]);
+  document.getElementById('lastUpdate').textContent = 'Actualizado ' + new Date().toLocaleTimeString('es-PE');
+}
+
+// ─── Stats ─────────────────────────────────────────────────
+async function loadStats() {
+  try {
+    const s = await api('/stats');
+    const c = s.containers || {};
+    document.getElementById('stat-running').textContent = c.running ?? 0;
+    document.getElementById('stat-paused').textContent = c.paused ?? 0;
+    document.getElementById('stat-stopped').textContent = c.stopped ?? 0;
+    document.getElementById('stat-linux').textContent = c.linux_count ?? 0;
+    document.getElementById('stat-db').textContent = c.db_count ?? 0;
+    document.getElementById('badge-running').textContent = c.running ?? 0;
+    renderStatusChart(c);
+  } catch(e) { console.error('Stats error:', e); }
+}
+
+// ─── Charts ────────────────────────────────────────────────
+function renderStatusChart(c) {
+  const ctx = document.getElementById('statusChart').getContext('2d');
+  const data = {
+    labels: ['Activos', 'Pausados', 'Detenidos'],
+    datasets: [{
+      data: [c.running || 0, c.paused || 0, c.stopped || 0],
+      backgroundColor: ['#00e676', '#ffd740', '#ff5252'],
+      borderColor: ['#00e676', '#ffd740', '#ff5252'],
+      borderWidth: 1,
+    }]
+  };
+  if (statusChart) {
+    statusChart.data = data;
+    statusChart.update();
+    return;
+  }
+  statusChart = new Chart(ctx, {
+    type: 'doughnut',
+    data,
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { labels: { color: '#5a7a9a', font: { family: 'JetBrains Mono', size: 11 } } }
+      },
+      cutout: '65%'
+    }
+  });
+}
+
+function renderBuildChart(containers) {
+  const recent = containers.filter(c => c.build_seconds).slice(0, 8);
+  const ctx = document.getElementById('buildChart').getContext('2d');
+  const data = {
+    labels: recent.map(c => c.name),
+    datasets: [{
+      label: 'Build (s)',
+      data: recent.map(c => c.build_seconds),
+      backgroundColor: recent.map(c => c.type === 'db' ? 'rgba(179,136,255,0.6)' : 'rgba(0,230,118,0.6)'),
+      borderColor: recent.map(c => c.type === 'db' ? '#b388ff' : '#00e676'),
+      borderWidth: 1,
+      borderRadius: 4,
+    }]
+  };
+  if (buildChart) {
+    buildChart.data = data;
+    buildChart.update();
+    return;
+  }
+  buildChart = new Chart(ctx, {
+    type: 'bar',
+    data,
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { display: false }
+      },
+      scales: {
+        x: { ticks: { color: '#5a7a9a', font: { family: 'JetBrains Mono', size: 10 } }, grid: { color: '#1e2d47' } },
+        y: { ticks: { color: '#5a7a9a', font: { family: 'JetBrains Mono', size: 10 } }, grid: { color: '#1e2d47' } }
+      }
+    }
+  });
+}
+
+// ─── Containers ────────────────────────────────────────────
+async function loadContainers() {
+  try {
+    containers = await api('/containers');
+    renderContainersGrid('containersGrid', containers);
+    renderBuildChart(containers);
+    document.getElementById('badge-running').textContent = containers.filter(c => c.status === 'running').length;
+  } catch(e) {
+    console.error('Containers error:', e);
+    document.getElementById('containersGrid').innerHTML = `<div class="empty-state"><div class="empty-icon">⚠️</div><p>${e.message}</p></div>`;
+  }
+}
+
+function renderContainersGrid(gridId, data) {
+  const grid = document.getElementById(gridId);
+  if (!data.length) {
+    grid.innerHTML = '<div class="empty-state"><div class="empty-icon">🖥️</div><p>No hay contenedores activos</p></div>';
+    return;
+  }
+  grid.innerHTML = data.map(c => renderContainerCard(c)).join('');
+}
+
+function renderContainerCard(c) {
+  const isDb = c.type === 'db';
+  const icon = isDb ? '🗄️' : '🖥️';
+  const roleClass = c.db_role || c.type;
+  const roleLabel = c.db_role ? c.db_role.toUpperCase() : 'LINUX NODE';
+  const buildBar = c.build_seconds ? `
+    <div style="margin-bottom:4px">
+      <div class="info-label">Build Time</div>
+      <div class="build-bar"><div class="build-fill" style="width:100%"></div></div>
+      <div style="font-size:10px;color:var(--accent);margin-top:2px">${c.build_seconds}s</div>
+    </div>` : '';
+
+  const createdAt = c.created_at ? new Date(c.created_at).toLocaleString('es-PE') : '—';
+
+  let actions = '';
+  if (c.status === 'running') {
+    actions = `
+      <button class="btn-action pause" onclick="doAction('${c.name}','pause')">⏸ Pausar</button>
+      <button class="btn-action stop" onclick="doAction('${c.name}','stop')">⏹ Detener</button>
+      <button class="btn-action remove" onclick="confirmRemove('${c.name}')">🗑 Eliminar</button>`;
+  } else if (c.status === 'paused') {
+    actions = `
+      <button class="btn-action resume" onclick="doAction('${c.name}','unpause')">▶ Reanudar</button>
+      <button class="btn-action remove" onclick="confirmRemove('${c.name}')">🗑 Eliminar</button>`;
+  } else if (c.status === 'stopped') {
+    actions = `<button class="btn-action remove" onclick="confirmRemove('${c.name}')">🗑 Eliminar</button>`;
+  }
+
+  return `
+  <div class="container-card status-${c.status}">
+    <div class="card-top">
+      <div class="card-icon ${c.type} ${c.db_role || ''}">${icon}</div>
+      <div class="card-meta">
+        <div class="card-name">${c.name}</div>
+        <div class="card-role ${roleClass}">${roleLabel}</div>
+      </div>
+      <span class="status-badge ${c.status}">
+        <span class="status-dot"></span>
+        ${c.status}
+      </span>
+    </div>
+    <div class="card-info">
+      <div class="info-item">
+        <div class="info-label">Tipo</div>
+        <div class="info-value">${c.type.toUpperCase()}</div>
+      </div>
+      <div class="info-item">
+        <div class="info-label">Creado</div>
+        <div class="info-value" style="font-size:9px">${createdAt}</div>
+      </div>
+    </div>
+    ${buildBar}
+    <div class="card-actions">${actions}</div>
+  </div>`;
+}
+
+// ─── Actions ───────────────────────────────────────────────
+async function doAction(name, action) {
+  try {
+    await api('/containers/action', 'POST', { name, action });
+    toast(`${name}: ${action} ejecutado`, 'success');
+    setTimeout(loadAll, 1000);
+  } catch(e) {
+    toast(`Error: ${e.message}`, 'error');
+  }
+}
+
+function confirmRemove(name) {
+  confirmCallback = () => doAction(name, 'remove');
+  document.getElementById('confirmTitle').textContent = `Eliminar ${name}`;
+  document.getElementById('confirmMsg').textContent = `¿Estás seguro de eliminar el contenedor "${name}"? Esta acción es permanente y quedará registrada en el log.`;
+  document.getElementById('confirmOverlay').style.display = 'flex';
+}
+
+function closeConfirm() {
+  document.getElementById('confirmOverlay').style.display = 'none';
+  confirmCallback = null;
+}
+
+function executeConfirm() {
+  closeConfirm();
+  if (confirmCallback) confirmCallback();
+}
+
+// ─── Create Container ──────────────────────────────────────
+async function createContainer() {
+  const name = document.getElementById('newName').value.trim();
+  const type = document.getElementById('newType').value;
+
+  if (!name) { toast('Ingresa un nombre para el contenedor', 'error'); return; }
+  if (!/^[a-zA-Z0-9_-]+$/.test(name)) { toast('Nombre inválido (solo letras, números, - y _)', 'error'); return; }
+
+  const btn = document.getElementById('btnCreate');
+  btn.disabled = true;
+  document.getElementById('btnCreateIcon').innerHTML = '<div class="spinner"></div>';
+  document.getElementById('btnCreateText').textContent = 'CREANDO...';
+
+  // Start progress animation
+  const progressEl = document.getElementById('createProgress');
+  const fillEl = document.getElementById('buildFill');
+  const timerEl = document.getElementById('buildTimer');
+  progressEl.style.display = 'block';
+  const startTime = Date.now();
+  let progress = 0;
+
+  buildInterval = setInterval(() => {
+    const elapsed = (Date.now() - startTime) / 1000;
+    timerEl.textContent = elapsed.toFixed(1) + 's';
+    progress = Math.min(progress + 2, 90);
+    fillEl.style.width = progress + '%';
+  }, 200);
+
+  try {
+    const result = await api('/containers/create', 'POST', { name, type });
+    clearInterval(buildInterval);
+    fillEl.style.width = '100%';
+    timerEl.textContent = result.build_seconds + 's ✓';
+    toast(`✅ ${name} creado en ${result.build_seconds}s`, 'success');
+    document.getElementById('newName').value = '';
+    setTimeout(() => {
+      progressEl.style.display = 'none';
+      fillEl.style.width = '0%';
+    }, 2000);
+    loadAll();
+  } catch(e) {
+    clearInterval(buildInterval);
+    progressEl.style.display = 'none';
+    toast(`Error al crear ${name}: ${e.message}`, 'error');
+  } finally {
+    btn.disabled = false;
+    document.getElementById('btnCreateIcon').textContent = '＋';
+    document.getElementById('btnCreateText').textContent = 'CREAR';
+  }
+}
+
+// ─── Logs ──────────────────────────────────────────────────
+async function loadLogs(limit = 100) {
+  try {
+    logs = await api(`/logs?limit=${limit}`);
+    document.getElementById('badge-logs').textContent = logs.length;
+    const tbody = document.getElementById('logsBody');
+    if (!logs.length) {
+      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--text-dim)">Sin logs</td></tr>';
+      return;
+    }
+    tbody.innerHTML = logs.map(l => {
+      const actionClass = `action-${l.action}`;
+      const time = new Date(l.performed_at).toLocaleString('es-PE');
+      return `<tr>
+        <td style="color:var(--text-dim);font-size:10px">${l.id}</td>
+        <td><strong style="color:var(--text-bright)">${l.container_name || '—'}</strong></td>
+        <td><span class="action-pill ${actionClass}">${l.action}</span></td>
+        <td style="color:var(--text);max-width:300px;font-size:11px">${l.details || '—'}</td>
+        <td style="color:var(--text-dim);font-size:11px">${l.old_value || '—'}</td>
+        <td style="color:var(--text-dim);font-size:11px">${l.new_value || '—'}</td>
+        <td class="time-cell">${time}</td>
+      </tr>`;
+    }).join('');
+  } catch(e) {
+    document.getElementById('logsBody').innerHTML = `<tr><td colspan="7" style="text-align:center;color:var(--red)">${e.message}</td></tr>`;
+  }
+}
+
+async function loadRecentLogs() {
+  try {
+    const recent = await api('/logs?limit=8');
+    const el = document.getElementById('recentLogs');
+    if (!recent.length) {
+      el.innerHTML = '<div class="empty-state"><div class="empty-icon">📋</div><p>Sin actividad reciente</p></div>';
+      return;
+    }
+    el.innerHTML = `<table class="logs-table">
+      <thead><tr>
+        <th>Contenedor</th><th>Acción</th><th>Detalles</th><th>Hora</th>
+      </tr></thead>
+      <tbody>${recent.map(l => `<tr>
+        <td><strong style="color:var(--text-bright)">${l.container_name || '—'}</strong></td>
+        <td><span class="action-pill action-${l.action}">${l.action}</span></td>
+        <td style="font-size:11px;max-width:280px">${l.details || '—'}</td>
+        <td class="time-cell">${new Date(l.performed_at).toLocaleTimeString('es-PE')}</td>
+      </tr>`).join('')}</tbody>
+    </table>`;
+  } catch(e) {}
+}
+
+// ─── Databases ─────────────────────────────────────────────
+async function loadDatabases() {
+  try {
+    const [all, roles] = await Promise.all([
+      api('/containers'),
+      api('/db-roles')
+    ]);
+    const dbs = all.filter(c => c.type === 'db');
+    renderContainersGrid('dbGrid', dbs);
+
+    const timeline = document.getElementById('roleTimeline');
+    if (!roles.length) {
+      timeline.innerHTML = '<div class="empty-state"><div class="empty-icon">🔄</div><p>Sin cambios de rol registrados</p></div>';
+      return;
+    }
+    timeline.innerHTML = roles.map(r => `
+      <div class="role-event">
+        <div class="role-time">${new Date(r.changed_at).toLocaleString('es-PE')}</div>
+        <div class="role-desc">
+          Evento: <strong>${r.trigger_event}</strong> en <strong>${r.trigger_container}</strong> —
+          Master: <strong>${r.old_master}</strong> → <strong>${r.new_master}</strong> |
+          Mirror: <strong>${r.old_mirror || 'none'}</strong> → <strong>${r.new_mirror || 'none'}</strong>
+          ${r.reason ? `<br><span style="color:var(--text-dim);font-size:10px">${r.reason}</span>` : ''}
+        </div>
+      </div>
+    `).join('');
+  } catch(e) { console.error('DB error:', e); }
+}
+
+// ─── Backups ───────────────────────────────────────────────
+async function loadBackups() {
+  try {
+    const data = await api('/backups');
+    const el = document.getElementById('backupList');
+    if (!data.length) {
+      el.innerHTML = '<div class="empty-state"><div class="empty-icon">💾</div><p>Sin backups registrados aún</p></div>';
+      return;
+    }
+    el.innerHTML = data.map(b => {
+      const icon = b.status === 'success' ? '✅' : '❌';
+      const size = b.size_bytes ? formatBytes(b.size_bytes) : '—';
+      return `<div class="backup-item">
+        <span class="backup-status-icon">${icon}</span>
+        <div class="backup-info">
+          <div>${b.source_db} → ${b.target_db}</div>
+          <div class="backup-file">${b.backup_file || 'sin archivo'}</div>
+        </div>
+        <div class="backup-size">${size}</div>
+        <div class="backup-time">${new Date(b.executed_at).toLocaleString('es-PE')}<br>
+          <span style="color:var(--accent)">${b.duration_seconds ? b.duration_seconds + 's' : ''}</span>
+        </div>
+      </div>`;
+    }).join('');
+  } catch(e) { console.error('Backups error:', e); }
+}
+
+async function triggerBackup() {
+  try {
+    await api('/backup/run', 'POST');
+    toast('Backup iniciado manualmente', 'info');
+    setTimeout(loadBackups, 3000);
+  } catch(e) {
+    toast(`Error: ${e.message}`, 'error');
+  }
+}
+
+// ─── Helpers ───────────────────────────────────────────────
+function formatBytes(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1048576) return (bytes/1024).toFixed(1) + ' KB';
+  return (bytes/1048576).toFixed(1) + ' MB';
+}
+
+function toast(msg, type = 'info') {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  const icon = type === 'success' ? '✅' : type === 'error' ? '❌' : 'ℹ️';
+  el.innerHTML = `<span>${icon}</span><span>${msg}</span>`;
+  document.getElementById('toasts').appendChild(el);
+  setTimeout(() => el.remove(), 4000);
+}
+
+// ─── Init & Auto-refresh ────────────────────────────────────
+loadAll();
+refreshInterval = setInterval(loadAll, 15000);
+</script>
+</body>
+</html>

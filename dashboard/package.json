@@ -1,0 +1,11 @@
+{
+  "name": "raid1-ha-dashboard",
+  "version": "1.0.0",
+  "dependencies": {
+    "express": "^4.18.2",
+    "cors": "^2.8.5",
+    "pg": "^8.11.3",
+    "http-proxy-middleware": "^2.0.6",
+    "node-fetch": "^2.7.0"
+  }
+}
